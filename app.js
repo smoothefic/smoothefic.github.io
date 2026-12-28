@@ -4,8 +4,13 @@
   var cfg = window.GIFHOST_CONFIG || {};
   var API_BASE = String(cfg.API_BASE_URL || '').replace(/\/+$/, '');
   var MAX_UPLOAD_MB = Number(cfg.MAX_UPLOAD_MB || 100);
+  var MAX_VIDEO_SECONDS = Number(cfg.MAX_VIDEO_SECONDS || 30);
   var PAGE_SIZE = 24;
-  var UPLOAD_TIMEOUT_MS = 180000; // Render free tier can take ~1 minute to wake up
+  // The free server can take ~1 minute to wake up, and a conversion can take a while.
+  var UPLOAD_TIMEOUT_MS = 300000;
+  var ACCEPTED_RE = /\.(gif|png|jpe?g|webp|mp4|webm|mov|m4v)$/i;
+  var IMAGE_RE = /\.(png|jpe?g|webp)$/i;
+  var VIDEO_RE = /\.(mp4|webm|mov|m4v)$/i;
 
   var $ = function (id) { return document.getElementById(id); };
 
@@ -29,6 +34,7 @@
   var refreshBtn = $('refreshBtn');
 
   var selectedFile = null;
+  var selectToken = 0;
   var uploading = false;
   var galleryPage = 0;
   var galleryHasMore = false;
@@ -69,13 +75,38 @@
   }
 
   function checkFile(file) {
-    if (!file) return 'Choose a GIF file first.';
-    if (!/\.gif$/i.test(file.name || '')) return 'Only .gif files are accepted. "' + (file.name || 'file') + '" is not a .gif.';
-    if (file.size === 0) return 'This file is empty. Choose a GIF with content.';
+    if (!file) return 'Choose a GIF, image or video file first.';
+    if (!ACCEPTED_RE.test(file.name || '')) {
+      return 'Only GIF, image and video files are accepted (.gif, .png, .jpg, .jpeg, .webp, .mp4, .webm, .mov, .m4v). "' + (file.name || 'file') + '" is not one of them.';
+    }
+    if (file.size === 0) return 'This file is empty. Choose a file with content.';
     if (file.size > MAX_UPLOAD_MB * 1024 * 1024) {
       return 'This file is ' + formatBytes(file.size) + '. The maximum upload size is ' + MAX_UPLOAD_MB + ' MB.';
     }
     return null;
+  }
+
+  // Read the length of a video in the browser, so a too-long video is caught before upload.
+  function readVideoDuration(file, callback) {
+    var url = null;
+    var video = document.createElement('video');
+    var done = false;
+    function finish(seconds) {
+      if (done) return;
+      done = true;
+      if (url) URL.revokeObjectURL(url);
+      callback(seconds);
+    }
+    try { url = URL.createObjectURL(file); } catch (e) { finish(null); return; }
+    video.preload = 'metadata';
+    video.muted = true;
+    video.onloadedmetadata = function () {
+      var d = video.duration;
+      finish(typeof d === 'number' && isFinite(d) && d > 0 ? d : null);
+    };
+    video.onerror = function () { finish(null); };
+    setTimeout(function () { finish(null); }, 4000);
+    video.src = url;
   }
 
   function selectFile(file) {
@@ -85,6 +116,7 @@
     setProgress(0, '');
     selectedFile = null;
     uploadBtn.disabled = true;
+    selectToken += 1;
 
     if (!file) {
       fileInfo.textContent = 'No file selected.';
@@ -102,6 +134,20 @@
       return;
     }
     selectedFile = file;
+    var token = selectToken;
+
+    if (VIDEO_RE.test(file.name || '')) {
+      uploadBtn.disabled = true;
+      readVideoDuration(file, function (seconds) {
+        if (token !== selectToken || selectedFile !== file) return;
+        if (seconds !== null && seconds > MAX_VIDEO_SECONDS + 0.5) {
+          showError('This video is ' + seconds.toFixed(1) + ' seconds long. The maximum video length is ' + MAX_VIDEO_SECONDS + ' seconds. Trim it and try again.');
+          return;
+        }
+        uploadBtn.disabled = false;
+      });
+      return;
+    }
     uploadBtn.disabled = false;
   }
 
@@ -143,25 +189,20 @@
     var err = body && body.error;
     var code = err && err.code;
     var message = err && err.message;
-    if (code === 'FILE_TOO_LARGE') {
-      return message || 'This file is over the ' + MAX_UPLOAD_MB + ' MB limit.';
-    }
-    if (code === 'NOT_A_GIF') {
-      return message || 'This is not a real GIF file.';
-    }
-    if (code === 'EMPTY_FILE') {
-      return message || 'This file is empty.';
-    }
-    if (code === 'RATE_LIMITED') {
-      return message || 'Too many uploads from your network. Wait a while and try again.';
+    if (message) {
+      if (status >= 500 && status !== 504) return message + ' Try again in a moment.';
+      return message;
     }
     if (status === 413) {
       return 'This file is over the ' + MAX_UPLOAD_MB + ' MB limit.';
     }
-    if (status >= 500) {
-      return (message || 'The upload failed on the server.') + ' Try again in a moment.';
+    if (code === 'RATE_LIMITED') {
+      return 'Too many uploads from your network. Wait a while and try again.';
     }
-    return message || 'Upload failed (HTTP ' + status + '). Try again.';
+    if (status >= 500) {
+      return 'The upload failed on the server. Try again in a moment.';
+    }
+    return 'Upload failed (HTTP ' + status + '). Try again.';
   }
 
   function startUpload() {
@@ -173,6 +214,8 @@
     }
     clearError();
     result.classList.remove('show');
+    var fileName = selectedFile.name || '';
+    var needsConvert = IMAGE_RE.test(fileName) || VIDEO_RE.test(fileName);
     uploading = true;
     uploadBtn.disabled = true;
     uploadBtn.textContent = 'Uploading…';
@@ -182,6 +225,17 @@
     wakeTimer = setTimeout(function () {
       setProgress(2, 'Waking the server… Render\'s free server sleeps after 15 minutes. It can take up to a minute.');
     }, 3000);
+
+    // The file is fully sent, but the server still has to make the GIF.
+    function afterUpload() {
+      if (wakeTimer) { clearTimeout(wakeTimer); wakeTimer = null; }
+      if (needsConvert) {
+        setProgress(100, 'Converting to GIF… This can take a bit on the free server, especially if it was asleep.');
+        uploadBtn.textContent = 'Converting…';
+      } else {
+        setProgress(100, 'Saving to GitHub…');
+      }
+    }
 
     var form = new FormData();
     form.append('file', selectedFile, selectedFile.name);
@@ -195,8 +249,13 @@
       if (!e.lengthComputable) return;
       if (wakeTimer) { clearTimeout(wakeTimer); wakeTimer = null; }
       var pct = Math.round((e.loaded / e.total) * 100);
-      setProgress(pct, pct >= 100 ? 'Saving to GitHub…' : 'Uploading… ' + pct + '%');
+      if (pct >= 100) {
+        afterUpload();
+      } else {
+        setProgress(pct, 'Uploading… ' + pct + '%');
+      }
     };
+    xhr.upload.onload = afterUpload;
 
     function finish() {
       uploading = false;
@@ -231,7 +290,7 @@
 
     xhr.ontimeout = function () {
       progressWrap.classList.remove('show');
-      showError('The upload timed out. The server may be asleep or the file is very large. Wait a moment and press Upload again.');
+      showError('The upload or conversion timed out. The server may be asleep, the file may be very large, or the video is long. Wait a moment and press Upload again.');
       finish();
     };
 

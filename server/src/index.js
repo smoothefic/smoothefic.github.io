@@ -16,6 +16,9 @@ async function main() {
   const server = app.listen(config.port, '0.0.0.0', () => {
     console.log(`[server] listening on port ${config.port} (${config.mockMode ? 'MOCK mode: no Neon, no GitHub' : 'real mode'})`);
     console.log(`[server] max upload: ${config.maxUploadMb} MB, uploads per IP per hour: ${config.rateLimitPerHour}`);
+    console.log(
+      `[server] conversion: images/videos -> GIF, max ${config.maxVideoSeconds} s video, width ${config.gifMaxWidth} px, ${config.gifFps} fps, max GIF ${config.maxConvertedMb} MB, timeout ${config.convertTimeoutMs} ms`,
+    );
   });
 
   const shutdown = async () => {

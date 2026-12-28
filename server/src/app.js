@@ -5,8 +5,10 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import express from 'express';
 import multer from 'multer';
-import { parseGifHeader, hasGifExtension } from './gif.js';
+import { parseGifHeader } from './gif.js';
 import { createRateLimiter } from './ratelimit.js';
+import { kindForExtension, kindForContent, detectContentType, ACCEPTED_EXTENSIONS_TEXT } from './media.js';
+import { ConvertError, convertToGif, createSerialQueue, resolveFfmpegPath } from './convert.js';
 
 const ID_ALPHABET = 'abcdefghijkmnpqrstuvwxyz23456789';
 const DEFAULT_PAGE_LIMIT = 24;
@@ -63,6 +65,41 @@ function asyncHandler(fn) {
   };
 }
 
+// A converted image or video is saved under a .gif name: clip.mp4 -> clip.gif
+function toGifName(filename) {
+  return String(filename || 'upload').replace(/\.[a-z0-9]+$/i, '.gif');
+}
+
+// ConvertError -> HTTP error with a friendly message.
+const CONVERT_ERROR_STATUS = {
+  VIDEO_TOO_LONG: 400,
+  BAD_MEDIA: 400,
+  CONVERTED_TOO_LARGE: 413,
+  CONVERT_TIMEOUT: 504,
+  CONVERT_FAILED: 422,
+  FFMPEG_MISSING: 500,
+};
+
+function convertErrorToHttp(err) {
+  if (err instanceof ConvertError) {
+    return new HttpError(CONVERT_ERROR_STATUS[err.code] || 500, err.code, err.message);
+  }
+  console.error('[server] conversion error:', err && err.stack ? err.stack : err);
+  return new HttpError(500, 'CONVERT_FAILED', 'Conversion failed on the server. Try again in a moment.');
+}
+
+async function readHead(filePath, size, length = 32) {
+  const head = Buffer.alloc(length);
+  const handle = await fsp.open(filePath, 'r');
+  let bytesRead = 0;
+  try {
+    ({ bytesRead } = await handle.read(head, 0, Math.min(length, size), 0));
+  } finally {
+    await handle.close();
+  }
+  return head.subarray(0, bytesRead);
+}
+
 export function createApp({ config, store, github, rateLimiter } = {}) {
   const app = express();
   app.disable('x-powered-by');
@@ -70,6 +107,9 @@ export function createApp({ config, store, github, rateLimiter } = {}) {
   app.set('trust proxy', 1);
 
   const uploadLimiter = rateLimiter || createRateLimiter({ limit: config.rateLimitPerHour, windowMs: 60 * 60 * 1000 });
+  // Image/video conversions run one at a time, so two big videos do not exhaust memory.
+  const convertQueue = createSerialQueue();
+  const ffmpegPath = resolveFfmpegPath(config);
 
   // CORS: only the configured site origin plus localhost for tests.
   app.use((req, res, next) => {
@@ -111,7 +151,16 @@ export function createApp({ config, store, github, rateLimiter } = {}) {
   });
 
   app.get('/api/health', (req, res) => {
-    res.json({ ok: true, mockMode: !!config.mockMode, maxUploadMb: config.maxUploadMb });
+    res.json({
+      ok: true,
+      mockMode: !!config.mockMode,
+      maxUploadMb: config.maxUploadMb,
+      maxVideoSeconds: config.maxVideoSeconds,
+      maxConvertedMb: config.maxConvertedMb,
+      gifMaxWidth: config.gifMaxWidth,
+      gifFps: config.gifFps,
+      acceptedExtensions: ACCEPTED_EXTENSIONS_TEXT,
+    });
   });
 
   // POST /api/upload  (multipart form field "file")
@@ -140,27 +189,79 @@ export function createApp({ config, store, github, rateLimiter } = {}) {
     asyncHandler(async (req, res) => {
       const file = req.file;
       if (!file) {
-        throw new HttpError(400, 'NO_FILE', 'Choose a GIF file first. Send it as form field "file".');
+        throw new HttpError(400, 'NO_FILE', 'Choose a GIF, image or video file first. Send it as form field "file".');
       }
+      let convertedPath = null;
       try {
         const filename = cleanFilename(file.originalname);
-        if (!hasGifExtension(filename)) {
-          throw new HttpError(400, 'NOT_A_GIF', 'Only files with the .gif extension are accepted.');
-        }
         if (file.size === 0) {
           throw new HttpError(400, 'EMPTY_FILE', 'This file is empty.');
         }
-        const head = Buffer.alloc(10);
-        const handle = await fsp.open(file.path, 'r');
-        let bytesRead;
-        try {
-          ({ bytesRead } = await handle.read(head, 0, Math.min(10, file.size), 0));
-        } finally {
-          await handle.close();
+        const kind = kindForExtension(filename);
+        if (!kind) {
+          throw new HttpError(
+            400,
+            'UNSUPPORTED_TYPE',
+            `Only GIF, image and video files are accepted (${ACCEPTED_EXTENSIONS_TEXT}).`,
+          );
         }
-        const info = parseGifHeader(head.subarray(0, bytesRead));
-        if (!info.valid) {
-          throw new HttpError(400, 'NOT_A_GIF', info.reason || 'This is not a real GIF.');
+
+        const head = await readHead(file.path, file.size, 32);
+        const contentType = detectContentType(head);
+
+        // gifPath is the file that is saved to the storage repo; for images and
+        // videos it is the converted temp file.
+        let gifPath = file.path;
+        let gifSize = file.size;
+        let gifFilename = filename;
+        let info;
+
+        if (kind === 'gif') {
+          info = parseGifHeader(head.subarray(0, Math.min(head.length, 10)));
+          if (!info.valid) {
+            throw new HttpError(400, 'NOT_A_GIF', info.reason || 'This is not a real GIF.');
+          }
+        } else {
+          // Image or video: check the real content, then convert to GIF.
+          if (contentType === 'gif') {
+            throw new HttpError(
+              400,
+              'BAD_MEDIA',
+              `This file is named "${filename}" but its content is a GIF. Rename it to end in .gif and upload it again.`,
+            );
+          }
+          if (kindForContent(contentType) !== kind) {
+            throw new HttpError(
+              400,
+              'BAD_MEDIA',
+              kind === 'image'
+                ? `"${filename}" is not a real image. PNG, JPG and WebP images are accepted.`
+                : `"${filename}" is not a real video. MP4, MOV, WebM and M4V videos are accepted.`,
+            );
+          }
+
+          convertedPath = `${file.path}.gif`;
+          const startedAt = Date.now();
+          let conversion;
+          try {
+            conversion = await convertQueue(() => convertToGif({
+              inputPath: file.path,
+              kind,
+              outputPath: convertedPath,
+              config,
+              ffmpegPath,
+            }));
+          } catch (err) {
+            throw convertErrorToHttp(err);
+          }
+          gifPath = convertedPath;
+          gifSize = conversion.size;
+          gifFilename = toGifName(filename);
+          info = { width: conversion.width, height: conversion.height };
+          console.log(
+            `[server] converted ${kind} "${filename}" to ${gifSize} bytes in ${Date.now() - startedAt} ms ` +
+              `(${conversion.attempts} pass(es), ${info.width}x${info.height})`,
+          );
         }
 
         let saved = null;
@@ -168,12 +269,12 @@ export function createApp({ config, store, github, rateLimiter } = {}) {
         let lastDbError = null;
         for (let attempt = 0; attempt < 3 && !row; attempt++) {
           const id = generateId();
-          saved = await github.putGif({ id, filePath: file.path, size: file.size });
+          saved = await github.putGif({ id, filePath: gifPath, size: gifSize });
           try {
             row = await store.insertGif({
               id,
-              filename,
-              size: file.size,
+              filename: gifFilename,
+              size: gifSize,
               width: info.width,
               height: info.height,
               githubPath: saved.path,
@@ -198,6 +299,7 @@ export function createApp({ config, store, github, rateLimiter } = {}) {
         });
       } finally {
         await fsp.unlink(file.path).catch(() => {});
+        if (convertedPath) await fsp.unlink(convertedPath).catch(() => {});
       }
     }),
   );

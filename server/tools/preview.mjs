@@ -48,7 +48,7 @@ const server = http.createServer((req, res) => {
   // Same-origin API calls for the preview, so it works on any preview host.
   if (url.pathname === '/config.js') {
     res.writeHead(200, { 'Content-Type': TYPES['.js'], 'Cache-Control': 'no-store' });
-    return res.end('window.GIFHOST_CONFIG = { API_BASE_URL: "", SITE_BASE_URL: "", MAX_UPLOAD_MB: 100 };\n');
+    return res.end('window.GIFHOST_CONFIG = { API_BASE_URL: "", SITE_BASE_URL: "", MAX_UPLOAD_MB: 100, MAX_VIDEO_SECONDS: 30 };\n');
   }
 
   let rel = url.pathname === '/' ? 'index.html' : url.pathname.replace(/^\/+/, '');

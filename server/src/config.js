@@ -21,6 +21,18 @@ export function loadConfig(env = process.env) {
   const rateLimitRaw = Number(env.RATE_LIMIT_PER_HOUR);
   const rateLimitPerHour = Number.isFinite(rateLimitRaw) && rateLimitRaw > 0 ? Math.floor(rateLimitRaw) : 10;
 
+  // Image/video to GIF conversion settings.
+  const maxVideoSecondsRaw = Number(env.MAX_VIDEO_SECONDS);
+  const maxVideoSeconds = Number.isFinite(maxVideoSecondsRaw) && maxVideoSecondsRaw > 0 ? Math.min(Math.floor(maxVideoSecondsRaw), 300) : 30;
+  const gifMaxWidthRaw = Number(env.GIF_MAX_WIDTH);
+  const gifMaxWidth = Number.isFinite(gifMaxWidthRaw) && gifMaxWidthRaw >= 16 ? Math.min(Math.floor(gifMaxWidthRaw), 1920) : 480;
+  const gifFpsRaw = Number(env.GIF_FPS);
+  const gifFps = Number.isFinite(gifFpsRaw) && gifFpsRaw > 0 ? Math.min(Math.max(1, Math.round(gifFpsRaw * 100) / 100), 30) : 15;
+  const maxConvertedMbRaw = Number(env.MAX_CONVERTED_MB);
+  const maxConvertedMb = Number.isFinite(maxConvertedMbRaw) && maxConvertedMbRaw > 0 ? Math.min(maxConvertedMbRaw, 100) : 100;
+  const convertTimeoutRaw = Number(env.CONVERT_TIMEOUT_MS);
+  const convertTimeoutMs = Number.isFinite(convertTimeoutRaw) && convertTimeoutRaw >= 1000 ? Math.min(convertTimeoutRaw, 600000) : 120000;
+
   const mockStorageDir = path.resolve(env.MOCK_STORAGE_DIR || path.join(os.tmpdir(), 'smoothefic-mock-storage'));
 
   let publicGifBaseUrl = trimSlash(env.PUBLIC_GIF_BASE_URL);
@@ -51,6 +63,12 @@ export function loadConfig(env = process.env) {
     maxUploadMb,
     maxUploadBytes: Math.floor(maxUploadMb * 1024 * 1024),
     rateLimitPerHour,
+    maxVideoSeconds,
+    gifMaxWidth,
+    gifFps,
+    maxConvertedMb,
+    convertTimeoutMs,
+    ffmpegPath: env.FFMPEG_PATH || '',
   };
 }
 

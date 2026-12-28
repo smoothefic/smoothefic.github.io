@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark">
   <title>Smoothefic — free GIF links, no account</title>
-  <meta name="description" content="Upload a GIF without an account and get a direct link.">
+  <meta name="description" content="Upload a GIF, image or video without an account, get a GIF direct link.">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -14,15 +14,15 @@
       <a class="brand" href="./"><span class="logo">S</span> Smoothefic</a>
     </header>
 
-    <p class="subtitle">Upload a GIF and get a direct link. No account, no login. Up to 100 MB per file.</p>
+    <p class="subtitle">Upload a GIF, image or video and get a GIF direct link. Images and videos are turned into GIFs for you. No account, no login. Up to 100 MB per file.</p>
 
     <section class="card" aria-labelledby="upload-title">
-      <h1 id="upload-title" class="sr-only">Upload a GIF</h1>
+      <h1 id="upload-title" class="sr-only">Upload a GIF, image or video</h1>
 
-      <div class="dropzone" id="dropzone" tabindex="0" role="button" aria-label="Pick or drop a GIF file">
-        <strong>Drop a .gif here, or click to pick one</strong>
-        <span>Max 100 MB · only real GIF files (GIF87a / GIF89a)</span>
-        <input id="fileInput" type="file" accept=".gif,image/gif">
+      <div class="dropzone" id="dropzone" tabindex="0" role="button" aria-label="Pick or drop a GIF, image or video file">
+        <strong>Drop a GIF, image or video here, or click to pick one</strong>
+        <span>GIF, PNG, JPG, WebP, MP4, WebM, MOV, M4V · max 100 MB · videos up to 30 s, converted to GIF</span>
+        <input id="fileInput" type="file" accept=".gif,.png,.jpg,.jpeg,.webp,.mp4,.webm,.mov,.m4v,image/gif,image/png,image/jpeg,image/webp,video/mp4,video/webm,video/quicktime,video/x-m4v">
       </div>
 
       <div class="file-row">
