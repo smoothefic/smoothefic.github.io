@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Smoothefic — free GIF links, no account</title>
+  <meta name="description" content="Upload a GIF without an account and get a direct link.">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="wrap">
+    <header class="topbar">
+      <a class="brand" href="./"><span class="logo">S</span> Smoothefic</a>
+    </header>
+
+    <p class="subtitle">Upload a GIF and get a direct link. No account, no login. Up to 100 MB per file.</p>
+
+    <section class="card" aria-labelledby="upload-title">
+      <h1 id="upload-title" class="sr-only">Upload a GIF</h1>
+
+      <div class="dropzone" id="dropzone" tabindex="0" role="button" aria-label="Pick or drop a GIF file">
+        <strong>Drop a .gif here, or click to pick one</strong>
+        <span>Max 100 MB · only real GIF files (GIF87a / GIF89a)</span>
+        <input id="fileInput" type="file" accept=".gif,image/gif">
+      </div>
+
+      <div class="file-row">
+        <div class="file-info" id="fileInfo">No file selected.</div>
+        <button class="btn-primary" id="uploadBtn" type="button" disabled>Upload</button>
+      </div>
+
+      <div class="progress" id="progress" aria-live="polite">
+        <div class="progress-track"><div class="progress-bar" id="progressBar"></div></div>
+        <div class="progress-text" id="progressText">Preparing…</div>
+      </div>
+
+      <div class="alert" id="errorBox" role="alert"></div>
+
+      <div class="result" id="result">
+        <h2>Your GIF is ready</h2>
+        <div class="result-preview"><img id="resultPreview" alt="Uploaded GIF preview"></div>
+
+        <div class="field">
+          <label for="directLink">Direct link</label>
+          <div class="field-row">
+            <input id="directLink" type="text" readonly>
+            <button class="btn-ghost btn-small" type="button" data-copy="directLink">Copy</button>
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="embedCode">Embed code</label>
+          <div class="field-row">
+            <pre id="embedCode"></pre>
+            <button class="btn-ghost btn-small" type="button" data-copy="embedCode">Copy</button>
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="pageLink">Page link (shows the GIF alone)</label>
+          <div class="field-row">
+            <input id="pageLink" type="text" readonly>
+            <button class="btn-ghost btn-small" type="button" data-copy="pageLink">Copy</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <div class="section-head">
+      <h2>Newest GIFs</h2>
+      <div class="section-actions">
+        <button class="btn-ghost btn-small" id="randomBtn" type="button">Random GIF</button>
+        <button class="btn-ghost btn-small" id="refreshBtn" type="button">Refresh</button>
+      </div>
+    </div>
+    <div class="gallery-status" id="galleryStatus">Loading…</div>
+    <div class="gallery" id="gallery"></div>
+    <div class="load-more-row">
+      <button class="btn-ghost" id="loadMoreBtn" type="button" hidden>Load more</button>
+    </div>
+
+    <footer class="foot">Smoothefic · free plans only · files are stored in a public GitHub repo · metadata in Neon Postgres</footer>
+  </div>
+
+  <script src="config.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
