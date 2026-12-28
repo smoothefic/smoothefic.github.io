@@ -1,9 +1,9 @@
 // Smoothefic front-end config. This is the one place to change the backend URL.
 //
 // Local test:  API_BASE_URL: "http://localhost:8080"
-// GitHub Pages: API_BASE_URL: "https://YOUR-RENDER-SERVICE.onrender.com"
+// GitHub Pages: API_BASE_URL: "https://smoothefic-github-io.onrender.com"
 window.GIFHOST_CONFIG = {
-  API_BASE_URL: "http://localhost:8080",
+  API_BASE_URL: "https://smoothefic-github-io.onrender.com",
   // Optional. Leave empty to build page links from the current site address.
   // Example: "https://smoothefic.github.io/"
   SITE_BASE_URL: "",
