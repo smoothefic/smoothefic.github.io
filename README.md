@@ -228,7 +228,8 @@ Tested locally in this workspace:
 - 42 automated tests pass (`cd server && npm test`): the original GIF upload tests, plus content detection by magic bytes, extension rules, ffprobe-output parsing, palette argument checks, quality fallback steps, the serial queue, real ffmpeg conversions (PNG, JPG, WebP, animated 720p MP4, WebM, frame count ~15 fps, too-long video rejected with the limit, damaged files, missing ffmpeg, converted-size limit, timeout), and API tests for PNG/MP4/WebM uploads, too-long videos, fake `.mp4` / `.png`, unsupported types and missing ffmpeg, with checks that the saved bytes are a real GIF and that the temp folder is empty afterwards.
 - Local mock server with curl: PNG, JPG, WebP, 3 s MP4, 2 s WebM, animated GIF, MOV-extension MP4 (all `201`, saved bytes are `GIF89a` with the reported size), bad `.mp4` renamed from text (`400 BAD_MEDIA`), 31 s video (`400 VIDEO_TOO_LONG`), fake `.gif` (`400 NOT_A_GIF`); temp folder empty after every upload.
 - Browser flow in the preview panel against the mock API: new hint text and accept list, picking a 10 s 720p MP4 shows "Converting to GIF…" with the button disabled (text "Converting…"), then the normal result screen (direct link, embed, page link) and the gallery card; PNG upload works the same way; a 31 s video is stopped in the browser with "This video is 31.0 seconds long. The maximum video length is 30 seconds…".
-- 10 s 1280x720 30 fps H.264 video (3.8 MB) on this machine: conversion took **about 1.8 s** (two ffmpeg passes), produced a 2.05 MB 480x270 GIF, peak memory about **71 MB RSS** for Node + ffmpeg together. Render's shared CPU is slower, so expect a few seconds to tens of seconds there.
+- 10 s 1280x720 30 fps H.264 video (3.8 MB) on this machine: conversion took **about 1.8 s** (two ffmpeg passes), produced a 2.05 MB 480x270 GIF, peak memory about **71 MB RSS** for Node + ffmpeg together. The same clip on Render's free instance took about **34 s** (see the live run below).
+- Live end-to-end run after the Render deploy (commit `0d1b21f`; `/api/health` showed the new limits): a 3 s 640x360 MP4 became a 480x270 GIF in about **10.5 s**, a 10 s 1280x720 MP4 became a 2.05 MB 480x270 GIF in about **34 s**, and a PNG became a GIF in about 3 s. The direct `raw.githubusercontent.com` link returned the GIF bytes, `/g/<id>` served the GIF page, and the gallery listed the new GIFs next to the older ones. A fake `.mp4` got `400 BAD_MEDIA` and a 31 s video got `400 VIDEO_TOO_LONG` on the live API.
 
 Original checks (still true):
 
@@ -241,7 +242,7 @@ Not tested for real (no credentials were used, no accounts or repos were created
 
 - Real Neon Postgres (the SQL and `pg` queries were not run against Neon; the table auto-create uses the same file as `sql/schema.sql`).
 - Real GitHub API: token auth, the storage repo, branch updates, and the public raw/jsDelivr URL.
-- Real Render free instance: cold start time, 15-minute sleep, how long an ffmpeg conversion takes on Render's shared CPU, and a real 100 MB upload end to end. The conversion timings above are from this workspace machine, not Render.
+- Real Render free instance: cold start time, 15-minute sleep, and a real 100 MB upload end to end. Single image/video conversions were tested live (timings above); a 100 MB file was not.
 - A real phone .mov (HEVC/H.265) file: the tests used H.264 MP4, VP8 WebM and synthetic MOV-extension MP4. iPhones record HEVC by default; ffmpeg-static includes an HEVC decoder, but this was not tried with a real phone file.
 - GitHub Pages hosting itself (custom 404 behaviour was only simulated).
 
